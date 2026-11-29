@@ -2,15 +2,15 @@
   "pins": {
     "bootstrap": "615908cd728a367047f87f9ee67f225d37f94086ade4d1c4a4881dce994b309c",
     "root": "bcd64c014271b29f3c9dd2db5f561a22239bfb1adf32b09384c4de3989b704ed",
-    "targets": "7bfcda31c4f16930991bd82a796decf574a26f6202aabab49226e927640b19a4"
+    "targets": "5cca2db929f7cdd449b3d9b259d3f2a50586c41d73b182fa4d78cf635a7167d2"
   },
   "policy": {
     "freshnessKeyId": "a53f520f0eede020ed5b430ffa6870ca8d576e81f4717da0f89fe92fed213aa0",
     "root": "2.root.json",
     "schema": 1,
-    "targets": "24.targets.json",
-    "targetsSha256": "7bfcda31c4f16930991bd82a796decf574a26f6202aabab49226e927640b19a4",
-    "targetsVersion": 24
+    "targets": "25.targets.json",
+    "targetsSha256": "5cca2db929f7cdd449b3d9b259d3f2a50586c41d73b182fa4d78cf635a7167d2",
+    "targetsVersion": 25
   },
   "releaseId": 462221561,
   "schema": 1,
