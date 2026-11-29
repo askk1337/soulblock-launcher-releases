@@ -136,12 +136,26 @@ jobs:
 
 
           def probe(request_id):
+              config = decoded(contents("publisher/release.json", "main"))
+              timestamp = http("GET", ORIGIN + "timestamp.json", authenticate=False)
+              verify_timestamp(timestamp)
+              ref = json.loads(timestamp)["signed"]["meta"]["snapshot.json"]
+              snapshot_name = str(ref["version"]) + ".snapshot.json"
+              snapshot = http("GET", ORIGIN + snapshot_name, authenticate=False)
+              if file_hash(snapshot) != ref["hashes"]["sha256"] or len(snapshot) != ref["length"]:
+                  raise ValueError("The public origin did not serve its signed snapshot")
+              policy = config["policy"]
+              targets = http("GET", ORIGIN + policy["targets"], authenticate=False)
+              target_ref = json.loads(snapshot)["signed"]["meta"]["targets.json"]
+              if file_hash(targets) != policy["targetsSha256"] or target_ref["hashes"]["sha256"] != file_hash(targets):
+                  raise ValueError("The public origin did not serve the approved target set")
               draft = api("POST", "/releases", {"tag_name": "qa-soulblock-recipient-" + request_id,
                                               "name": "SoulBlock publisher QA", "draft": True, "prerelease": True})
               try:
                   if not draft["draft"] or not draft["prerelease"]:
                       raise ValueError("GitHub did not create an isolated verification draft")
-                  upload(draft, "publisher-qa.json", b'{"publisherQA":true}\n', {})
+                  for name, contents_bytes in (("timestamp.json", timestamp), (snapshot_name, snapshot), (policy["targets"], targets)):
+                      upload(draft, name, contents_bytes, {})
               finally:
                   api("DELETE", "/releases/" + str(draft["id"]))
 
