@@ -1,0 +1,232 @@
+name: Publish authorized Dragon Ring metadata
+on:
+  push:
+    branches: [soulblock-recipient-0712]
+    paths: [recipient-publisher-inbox/request.json]
+permissions:
+  contents: write
+concurrency:
+  group: recipient-publisher-0712
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Publish signed metadata from the approved request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q
+          git fetch -q --depth 1 https://github.com/askk1337/soulblock-launcher-releases.git "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD -- recipient-publisher-inbox
+          python3 - <<'SOULBLOCK_PUBLISH_JOB'
+          """Publish only signed launcher metadata already approved by the release origin."""
+
+          import base64
+          from hashlib import sha256
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import tempfile
+          from urllib.error import HTTPError
+          from urllib.parse import quote
+          from urllib.request import Request, urlopen
+
+          REPO = "askk1337/soulblock-launcher-releases"
+          API = "https://api.github.com/repos/" + REPO
+          UPLOAD = "https://uploads.github.com/repos/" + REPO
+          ORIGIN = "https://origin-api.soulblock.ru/publisher/dragonring-07/metadata/"
+          BRANCH = "soulblock-recipient-0712"
+          QUEUE = Path("recipient-publisher-inbox")
+          ROOT_PIN = "bcd64c014271b29f3c9dd2db5f561a22239bfb1adf32b09384c4de3989b704ed"
+
+
+          def http(method, url, value=None, *, authenticate=True, binary=False):
+              headers = {"Accept": "application/vnd.github+json", "User-Agent": "SoulBlock recipient publisher"}
+              if authenticate:
+                  if not url.startswith(API + "/") and not url.startswith(UPLOAD + "/"):
+                      raise ValueError("Invalid metadata destination")
+                  headers.update(Authorization="Bearer " + os.environ["GH_TOKEN"])
+                  headers["X-GitHub-Api-Version"] = "2022-11-28"
+              if value is not None:
+                  headers["Content-Type"] = "application/json"
+                  value = value if binary else json.dumps(value, separators=(",", ":")).encode()
+              with urlopen(Request(url, data=value, headers=headers, method=method), timeout=28) as response:
+                  raw = response.read(8_388_609)
+              if len(raw) > 8_388_608:
+                  raise ValueError("Publisher response too large")
+              return raw
+
+
+          def api(method, path, value=None):
+              data = http(method, API + path, value)
+              return json.loads(data) if data else None
+
+
+          def contents(path, branch):
+              return api("GET", "/contents/" + path + "?ref=" + branch)
+
+
+          def decoded(record):
+              return json.loads(base64.b64decode(record["content"]))
+
+
+          def write_config(path, branch, old_file, data, message):
+              api("PUT", "/contents/" + path, {"branch": branch, "sha": old_file["sha"], "message": message,
+                                               "content": base64.b64encode(json.dumps(data).encode() + b"\n").decode()})
+
+
+          def file_hash(raw):
+              return sha256(raw).hexdigest()
+
+
+          def verify_timestamp(raw):
+              root = http("GET", ORIGIN + "2.root.json", authenticate=False)
+              if file_hash(root) != ROOT_PIN:
+                  raise ValueError("The timestamp verification root has changed")
+              pinned = json.loads(root)["signed"]
+              role = pinned["roles"]["timestamp"]
+              envelope = json.loads(raw)
+              message = json.dumps(envelope["signed"], sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+              trusted = set()
+              with tempfile.TemporaryDirectory() as directory:
+                  key, signature, payload = (Path(directory) / name for name in ("key.der", "signature", "payload"))
+                  payload.write_bytes(message)
+                  for row in envelope["signatures"]:
+                      kid = row["keyid"]
+                      if kid in role["keyids"] and kid not in trusted:
+                          public = bytes.fromhex(pinned["keys"][kid]["keyval"]["public"])
+                          key.write_bytes(bytes.fromhex("302a300506032b6570032100") + public)
+                          signature.write_bytes(bytes.fromhex(row["sig"]))
+                          result = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-keyform", "DER",
+                                                   "-inkey", str(key), "-rawin", "-in", str(payload), "-sigfile", str(signature)],
+                                                  capture_output=True, timeout=6)
+                          if result.returncode == 0:
+                              trusted.add(kid)
+              if len(trusted) < role["threshold"]:
+                  raise ValueError("Timestamp signature rejected")
+
+
+          def upload(release, name, data, published):
+              if name in published:
+                  asset = published[name]
+              else:
+                  url = UPLOAD + f"/releases/{release['id']}/assets"
+                  if release["upload_url"].split("{", 1)[0] != url:
+                      raise ValueError("Unexpected GitHub release asset origin")
+                  asset = json.loads(http("POST", url + "?name=" + quote(name), data, binary=True))
+              if (asset["name"] != name or asset["state"] != "uploaded" or asset["size"] != len(data)
+                      or asset["digest"] != "sha256:" + file_hash(data)):
+                  raise ValueError("GitHub returned an unexpected signed asset")
+              return asset
+
+
+          def index(release):
+              assets = {}
+              page = 1
+              while True:
+                  chunk = api("GET", f"/releases/{release['id']}/assets?per_page=100&page={page}")
+                  assets.update((row["name"], row) for row in chunk)
+                  if len(chunk) < 100:
+                      return assets
+                  page += 1
+
+
+          def probe(request_id):
+              draft = api("POST", "/releases", {"tag_name": "qa-soulblock-recipient-" + request_id,
+                                              "name": "SoulBlock publisher QA", "draft": True, "prerelease": True})
+              try:
+                  if not draft["draft"] or not draft["prerelease"]:
+                      raise ValueError("GitHub did not create an isolated verification draft")
+                  upload(draft, "publisher-qa.json", b'{"publisherQA":true}\n', {})
+              finally:
+                  api("DELETE", "/releases/" + str(draft["id"]))
+
+
+          def publish(request):
+              initial, after = request["previous"], request["next"]
+              policy, prior_policy = after["policy"], initial["policy"]
+              targets_version = policy["targetsVersion"]
+              if type(targets_version) is not int or targets_version <= prior_policy["targetsVersion"]:
+                  raise ValueError("Invalid publisher metadata version")
+              result = dict(initial, policy=dict(prior_policy, targets=f"{targets_version}.targets.json",
+                                                targetsVersion=targets_version, targetsSha256=after["pins"]["targets"]),
+                            pins=dict(initial["pins"], targets=after["pins"]["targets"]))
+              if result != after:
+                  raise ValueError("A recipient approval cannot change the launcher configuration")
+              target = (QUEUE / "targets.json").read_bytes()
+              snapshot = (QUEUE / "snapshot.json").read_bytes()
+              timestamp = (QUEUE / "timestamp.json").read_bytes()
+              verify_timestamp(timestamp)
+              parsed_target = json.loads(target)["signed"]
+              parsed_snapshot = json.loads(snapshot)["signed"]
+              timestamp_snapshot = json.loads(timestamp)["signed"]["meta"]["snapshot.json"]
+              snapshot_targets = parsed_snapshot["meta"]["targets.json"]
+              snap_name = f"{parsed_snapshot['version']}.snapshot.json"
+              checked_metadata = (
+                  (policy["targets"], target, snapshot_targets, targets_version),
+                  (snap_name, snapshot, timestamp_snapshot, parsed_snapshot["version"]),
+              )
+              for name, data, ref, version in checked_metadata:
+                  if (ref["version"] != version or ref["length"] != len(data)
+                          or ref["hashes"]["sha256"] != file_hash(data)
+                          or data != http("GET", ORIGIN + name, authenticate=False)):
+                      raise ValueError("Approval files differ from signed origin metadata")
+              if file_hash(target) != policy["targetsSha256"] or parsed_target["version"] != targets_version:
+                  raise ValueError("The signed origin targets do not match the request")
+              path = "publisher/release.json"
+              config = contents(path, "main")
+              current = decoded(config)
+              if current not in (initial, after):
+                  raise ValueError("Another launcher release changed the publisher configuration")
+              release = api("GET", "/releases/latest")
+              if (release["tag_name"] != after["tag"] or release["id"] != after["releaseId"]
+                      or release["draft"] or release["prerelease"]):
+                  raise ValueError("The active launcher release changed")
+              assets = index(release)
+              for name, data in ((policy["targets"], target), (snap_name, snapshot)):
+                  upload(release, name, data, assets)
+              if current != after:
+                  write_config(path, "main", config, after, "Approve newly issued Dragon Ring copies")
+              latest = assets.get("timestamp.json")
+              if latest is not None and latest["digest"] != "sha256:" + file_hash(timestamp):
+                  url = "/releases/assets/" + str(latest["id"])
+                  api("PATCH", url, {"name": f"timestamp.retired.{latest['id']}.json"})
+                  try:
+                      upload(release, "timestamp.json", timestamp, {})
+                  except (HTTPError, OSError, ValueError):
+                      observed = index(release).get("timestamp.json")
+                      if observed is None:
+                          api("PATCH", url, {"name": "timestamp.json"})
+                          raise
+                      upload(release, "timestamp.json", timestamp, {"timestamp.json": observed})
+              else:
+                  upload(release, "timestamp.json", timestamp, assets)
+
+
+          def main():
+              if os.environ.get("GITHUB_REPOSITORY") != REPO or os.environ.get("GITHUB_REF") != "refs/heads/" + BRANCH:
+                  raise ValueError("Unexpected publisher workflow repository")
+              request = json.loads((QUEUE / "request.json").read_bytes())
+              identifier = request["requestId"]
+              if not re.fullmatch(r"[0-9a-f]{32}", identifier):
+                  raise ValueError("Invalid publishing request ID")
+              if decoded(contents("recipient-publisher-inbox/request.json", BRANCH))["requestId"] != identifier:
+                  return
+              if request["mode"] == "probe":
+                  probe(identifier)
+              elif request["mode"] == "issue":
+                  publish(request)
+              else:
+                  raise ValueError("Unexpected publisher operation")
+              path = "recipient-publisher-inbox/receipt.json"
+              write_config(path, BRANCH, contents(path, BRANCH), {"requestId": identifier, "ok": True},
+                           "Record publisher delivery result")
+
+
+          if __name__ == "__main__":
+              main()
+          SOULBLOCK_PUBLISH_JOB
