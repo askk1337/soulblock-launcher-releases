@@ -2,18 +2,18 @@
   "pins": {
     "bootstrap": "615908cd728a367047f87f9ee67f225d37f94086ade4d1c4a4881dce994b309c",
     "root": "bcd64c014271b29f3c9dd2db5f561a22239bfb1adf32b09384c4de3989b704ed",
-    "targets": "fc448c233e9e685751dfa97e16a01e50c86d776e246454e3e6629375edf67195"
+    "targets": "579896e3d9cd92ad0360223895f1a246de6bff351ce2b8ab797c716fe0473e49"
   },
   "policy": {
     "freshnessKeyId": "a53f520f0eede020ed5b430ffa6870ca8d576e81f4717da0f89fe92fed213aa0",
     "root": "2.root.json",
     "schema": 1,
-    "targets": "18.targets.json",
-    "targetsSha256": "fc448c233e9e685751dfa97e16a01e50c86d776e246454e3e6629375edf67195",
-    "targetsVersion": 18
+    "targets": "19.targets.json",
+    "targetsSha256": "579896e3d9cd92ad0360223895f1a246de6bff351ce2b8ab797c716fe0473e49",
+    "targetsVersion": 19
   },
-  "releaseId": 461095656,
+  "releaseId": 462221561,
   "schema": 1,
   "source": "https://origin-api.soulblock.ru/publisher/dragonring-07/metadata/",
-  "tag": "v1.5.3"
+  "tag": "v1.5.4"
 }
