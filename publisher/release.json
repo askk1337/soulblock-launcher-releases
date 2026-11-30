@@ -1,1 +1,19 @@
-{"pins": {"bootstrap": "615908cd728a367047f87f9ee67f225d37f94086ade4d1c4a4881dce994b309c", "root": "bcd64c014271b29f3c9dd2db5f561a22239bfb1adf32b09384c4de3989b704ed", "targets": "dc2b835677c2636d2deb3ac6a3d29148a660adb04f583e7275569a3353326349"}, "policy": {"freshnessKeyId": "a53f520f0eede020ed5b430ffa6870ca8d576e81f4717da0f89fe92fed213aa0", "root": "2.root.json", "schema": 1, "targets": "54.targets.json", "targetsSha256": "dc2b835677c2636d2deb3ac6a3d29148a660adb04f583e7275569a3353326349", "targetsVersion": 54}, "releaseId": 462221561, "schema": 1, "source": "https://origin-api.soulblock.ru/publisher/dragonring-07/metadata/", "tag": "v1.5.4"}
+{
+  "pins": {
+    "bootstrap": "615908cd728a367047f87f9ee67f225d37f94086ade4d1c4a4881dce994b309c",
+    "root": "bcd64c014271b29f3c9dd2db5f561a22239bfb1adf32b09384c4de3989b704ed",
+    "targets": "501044ba2be5c9c56b0688afd5ed16d86c96d4150b336c673e2621ab8cffa65d"
+  },
+  "policy": {
+    "freshnessKeyId": "a53f520f0eede020ed5b430ffa6870ca8d576e81f4717da0f89fe92fed213aa0",
+    "root": "2.root.json",
+    "schema": 1,
+    "targets": "55.targets.json",
+    "targetsSha256": "501044ba2be5c9c56b0688afd5ed16d86c96d4150b336c673e2621ab8cffa65d",
+    "targetsVersion": 55
+  },
+  "releaseId": 463881434,
+  "schema": 1,
+  "source": "https://origin-api.soulblock.ru/publisher/dragonring-07/metadata/",
+  "tag": "v1.5.5"
+}
